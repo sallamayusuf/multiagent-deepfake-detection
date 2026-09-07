@@ -9,10 +9,6 @@ import numpy as np
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
-try:
-    import tensorflow as tf  # only needed by legacy Keras-model helpers below
-except ImportError:  # pragma: no cover
-    tf = None
 import matplotlib.pyplot as plt
 import matplotlib.patches as patches
 import librosa
@@ -113,6 +109,7 @@ class GradCAM:
 def generate_keras_gradcam(model, img_array, layer_name="block14_sepconv2_act"):
     """Creates a Grad-CAM heatmap for a Keras model."""
     try:
+        import tensorflow as tf
         # Create a sub-model that outputs the feature map and the final prediction
         grad_model = tf.keras.models.Model(
             [model.inputs], 

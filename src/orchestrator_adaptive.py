@@ -25,7 +25,7 @@ import librosa
 from PIL import Image
 from torchvision import transforms, models
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
-from speechbrain.pretrained import EncoderClassifier
+from speechbrain.inference.speaker import EncoderClassifier
 from scipy import signal
 
 # Import your existing models

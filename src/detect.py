@@ -29,7 +29,7 @@ from torch.cuda.amp import autocast
 import librosa
 from PIL import Image
 from torchvision import transforms, models
-from speechbrain.pretrained import EncoderClassifier
+from speechbrain.inference.speaker import EncoderClassifier
 import shap
 
 import google.generativeai as genai

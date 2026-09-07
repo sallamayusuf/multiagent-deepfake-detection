@@ -22,7 +22,7 @@ from torch.cuda.amp import GradScaler, autocast
 import librosa
 from tqdm import tqdm
 from sklearn.metrics import roc_auc_score, accuracy_score
-from speechbrain.pretrained import EncoderClassifier
+from speechbrain.inference.speaker import EncoderClassifier
 
 warnings.filterwarnings('ignore')
 

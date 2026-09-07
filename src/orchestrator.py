@@ -5,6 +5,10 @@ Visual (Xception), Audio (Mel+CNN), Audio Forensics (ECAPA-TDNN),
 Cross-Modal (Lip-Sync), and Facial Biometric (Face Quality) analysis.
 """
 
+import librosa
+import librosa.core.audio
+import librosa.core.pitch
+import librosa.feature
 import os
 import logging
 import warnings
@@ -22,7 +26,7 @@ import librosa
 from PIL import Image
 from torchvision import transforms, models
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, confusion_matrix
-from speechbrain.pretrained import EncoderClassifier
+from speechbrain.inference.speaker import EncoderClassifier
 from scipy import signal
 
 
