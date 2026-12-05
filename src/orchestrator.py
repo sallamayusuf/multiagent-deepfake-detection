@@ -700,7 +700,10 @@ def main():
                         help="Which split under CONFIG['data_dir'] to score (default: test).")
     parser.add_argument("--output_file", default=None,
                         help="Output CSV path (default: CONFIG['output_file']).")
+    parser.add_argument('--data_dir', type=str, default=CONFIG['data_dir'],
+                    help="Folder containing the split folders (default: CONFIG['data_dir']).")
     args = parser.parse_args()
+    CONFIG['data_dir'] = args.data_dir
     output_file = args.output_file or CONFIG["output_file"]
 
     setup_logging()
