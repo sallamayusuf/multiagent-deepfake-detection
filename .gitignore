@@ -22,3 +22,9 @@ checkpoints/speechbrain_cache/
 
 polyglot_data/
 polyglot_processed/
+polyglot_processed_all_unbalanced/
+
+mavos_*.csv
+my_results_*.csv
+llm_mavos_*.csv
+llm_cache_*

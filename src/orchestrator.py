@@ -1,4 +1,3 @@
-
 """
 Enhanced multi-agent system for deepfake detection with 5 agents:
 Visual (Xception), Audio (Mel+CNN), Audio Forensics (ECAPA-TDNN), 
@@ -647,6 +646,57 @@ def print_report(decision: Dict[str, Any]):
     report += "\n----------------------------------------------------------------------"
     logging.info(report)
 
+# ---------------------------------------------------------------------------
+# Agent health check (thesis addition)
+# Does not change any agent score, the weighted score or 'system_verdict'.
+# It adds a second verdict, 'gated_verdict', which becomes "Insufficient evidence" (passed on to
+# the LLM orchestrator) when a voting agent failed or the input is too thin to trust.
+# The three limits below are starting values, to be tuned on the val split.
+# ---------------------------------------------------------------------------
+HEALTH_CONFIG = {
+    "min_face_frames": 10,     # out of max 20 face crops per clip
+    "min_audio_seconds": 1.0,  # shorter audio is mostly zero-padding
+    "min_audio_rms": 1e-4,     # below this the audio is treated as silent
+}
+
+
+def apply_health_check(decision: Dict[str, Any]) -> Dict[str, Any]:
+    media = decision['media_data']
+    faces = media.get('processed_faces')
+    wav = media.get('audio_waveform')
+
+    n_faces = int(faces.shape[0]) if faces is not None and getattr(faces, 'ndim', 0) == 4 else 0
+
+    audio_s, rms = 0.0, 0.0
+    if wav is not None:
+        w = torch.as_tensor(wav).float().flatten()
+        if w.numel() > 0:
+            audio_s = w.numel() / CONFIG["audio_agent"]["sample_rate"]
+            rms = float(torch.sqrt(torch.mean(w ** 2)))
+
+    reasons = []
+    weights = CONFIG["decision_engine"]["weights"]
+    for r in decision.get('results', []):
+        if r and r.get('error') and weights.get(r.get('agent'), 0) > 0:
+            reasons.append(f"agent_failed:{r['agent']}")
+    if n_faces < HEALTH_CONFIG["min_face_frames"]:
+        reasons.append(f"few_face_frames:{n_faces}")
+    if audio_s < HEALTH_CONFIG["min_audio_seconds"]:
+        reasons.append(f"short_audio:{audio_s:.2f}s")
+    elif rms < HEALTH_CONFIG["min_audio_rms"]:
+        reasons.append(f"silent_audio:rms={rms:.2e}")
+
+    decision['health'] = {
+        'status': 'FAIL' if reasons else 'OK',
+        'reasons': reasons,
+        'n_face_frames': n_faces,
+        'audio_seconds': audio_s,
+        'audio_rms': rms,
+    }
+    decision['gated_verdict'] = "Insufficient evidence" if reasons else decision['verdict']
+    return decision
+
+
 class Evaluator:
     def __init__(self):
         self.y_true, self.y_pred = [], []
@@ -754,6 +804,7 @@ def main():
     
     evaluator = Evaluator()
     all_results = []
+    skipped_files = []
     
 
     total_files = len(test_files)
@@ -765,12 +816,17 @@ def main():
     for batch in data_loader:
         try:
 
+            final_decision = None  # health check: avoid reusing the previous clip's result
             lc_input = process_batch(batch, models)
             
             if lc_input:
                 final_decision = full_analysis_chain.invoke(lc_input)
+            else:
+                logging.warning(f"Skipped unreadable file: {batch['filepath'][0]}")
+                skipped_files.append(os.path.basename(batch['filepath'][0]))
                 
             if final_decision:
+                final_decision = apply_health_check(final_decision)
                 print_report(final_decision)
                 evaluator.log_result(
                     ground_truth=final_decision['media_data']['metadata']['ground_truth'],
@@ -790,6 +846,16 @@ def main():
                         agent_name = agent_result.get('agent', 'Unknown Agent')
                         score = agent_result.get('score', -1.0)
                         result_row[f'score_{agent_name}'] = score
+
+                h = final_decision['health']
+                result_row.update({
+                    'gated_verdict': final_decision['gated_verdict'],
+                    'health_status': h['status'],
+                    'health_reasons': ';'.join(h['reasons']),
+                    'n_face_frames': h['n_face_frames'],
+                    'audio_seconds': round(h['audio_seconds'], 2),
+                    'audio_rms': h['audio_rms'],
+                })
                 
                 all_results.append(result_row)
             
@@ -804,6 +870,22 @@ def main():
 
     print("\n" + "="*60)
     evaluator.display_report()
+    print("="*60)
+
+    # Health check summary
+    if all_results:
+        from collections import Counter
+        n_fail = sum(r['health_status'] == 'FAIL' for r in all_results)
+        print(f"\nAGENT HEALTH CHECK: {n_fail} of {len(all_results)} clips marked Insufficient evidence")
+        kinds = Counter(reason.split(':')[0] for r in all_results
+                        for reason in r['health_reasons'].split(';') if reason)
+        for k, v in kinds.most_common():
+            print(f"  - {k}: {v}")
+        flipped = sum(r['health_status'] == 'FAIL' and r['system_verdict'] != 'Uncertain'
+                      for r in all_results)
+        print(f"  Clips that got a Real/Deepfake verdict before the check but are now Insufficient evidence: {flipped}")
+    if skipped_files:
+        print(f"  Unreadable files skipped (not in CSV): {len(skipped_files)} -> {skipped_files[:10]}")
     print("="*60)
     
     
